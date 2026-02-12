@@ -168,3 +168,32 @@ class OptionStrategy:
 class OptionStrategyRegistry(Registry):
 
 ### TODO
+
+    _instance = None
+
+    def __new__(cls, *args, **kwargs):
+        if cls._instance is None:
+            cls._instance = super(OptionStrategyRegistry, cls).__new__(cls)
+        return cls._instance
+
+    def __init__(self):
+        # Avoid re-initializing singleton
+        if hasattr(self, "_initialized") and self._initialized:
+            return
+
+        super().__init__()
+
+        # load strategies from yaml file
+        config_folder = get_config_folder()
+        file_path = os.path.join(config_folder, "strategies.yaml")
+
+        if os.path.exists(file_path):
+            with open(file_path, "r") as f:
+                data = yaml.safe_load(f)
+
+            if data is not None:
+                for name, content in data.items():
+                    strategy = OptionStrategy.createFromDict(name, content)
+                    self.register(name, strategy)
+
+        self._initialized = True

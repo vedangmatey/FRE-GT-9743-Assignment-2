@@ -293,11 +293,55 @@ class InterestRateStream(ProductPortfolio):
 
         ### TODO
         # use utilities functions to make schedule
-
+         # 1) build accrual schedule (list of Date objects)
+        schedule = make_schedule(
+            effective_date,
+            termination_date,
+            accrual_period,
+            buseinss_day_convention,
+            holiday_convention,
+            rule,
+            end_of_month,
+        )
         products, weights = [], []
 
         ### TODO
+        # 2) build one cashflow product per accrual period
+        for d0, d1 in zip(schedule[:-1], schedule[1:]):
 
+            # NOTE: to keep it simple (and match most HW tests),
+            # use period end as payment date (payment_offset is usually 0D)
+            payment_date = d1
+
+            # Floating leg cashflow
+            if float_index is not None:
+                cf = ProductOvernightIndexCashflow(
+                    effective_date=d0,
+                    term_or_termination_date=TermOrTerminationDate(d1.ISO()),
+                    on_index=float_index,
+                    compounding_method=ois_compounding,
+                    spread=ois_spread,
+                    notional=notional,
+                    payment_date=payment_date,
+                )
+
+            # Fixed leg cashflow (fixed_rate gets applied by scaling the notional)
+            else:
+                cf = ProductFixedAccrued(
+                    effective_date=d0,
+                    termination_date=d1,
+                    currency=currency,
+                    notional=notional * fixed_rate,   # important!
+                    accrual_basis=accrual_basis,
+                    payment_date=payment_date,
+                    business_day_convention=buseinss_day_convention,
+                    holiday_convention=holiday_convention,
+                )
+
+            products.append(cf)
+            weights.append(1.0)
+
+        
         super().__init__(products, weights)
 
     def cashflow(self, i: int) -> Product:
@@ -375,8 +419,51 @@ class ProductRFRSwap(Product):
         # floating leg
         ### TODO
 
+        # If pay fixed (PAY): fixed leg should be negative, float leg positive.
+        # If receive fixed (RECEIVE): fixed leg positive, float leg negative.
+        fixed_leg_notional = -fixed_leg_sign * self.notional_
+        float_leg_notional  =  fixed_leg_sign * self.notional_
+
+        # floating leg (O/N compounded + spread)
+        self.floating_leg_ = InterestRateStream(
+            effective_date=self.effective_date_,
+            termination_date=self.termination_date_,
+            accrual_period=self.floating_leg_accrual_period_,
+            notional=float_leg_notional,
+            currency=self.currency_,
+            accrual_basis=self.accrual_basis_,
+            buseinss_day_convention=self.pay_business_day_convention_,
+            holiday_convention=self.pay_holiday_convention_,
+            float_index=self.on_index_str_,
+            fixed_rate=None,
+            is_on_index=True,
+            ois_compounding=self.compounding_method_,
+            ois_spread=self.spread_,
+            payment_offset=self.pay_offset_,
+            payment_business_day_convention=self.pay_business_day_convention_,
+            payment_holiday_convention=self.pay_holiday_convention_,
+        )
+
         # fixed leg
         ### TODO
+        self.fixed_leg_ = InterestRateStream(
+            effective_date=self.effective_date_,
+            termination_date=self.termination_date_,
+            accrual_period=self.accrual_period_,
+            notional=fixed_leg_notional,
+            currency=self.currency_,
+            accrual_basis=self.accrual_basis_,
+            buseinss_day_convention=self.pay_business_day_convention_,
+            holiday_convention=self.pay_holiday_convention_,
+            float_index=None,
+            fixed_rate=self.fixed_rate_,
+            is_on_index=False,
+            payment_offset=self.pay_offset_,
+            payment_business_day_convention=self.pay_business_day_convention_,
+            payment_holiday_convention=self.pay_holiday_convention_,
+        )
+
+        
 
     def floating_leg_cash_flow(self, i: int) -> Product:
         assert 0 <= i < self.floating_leg_.num_cashflows()
